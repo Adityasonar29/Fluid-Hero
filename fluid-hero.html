@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Fluid Hero</title>
+
+<!-- Fonts -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+
+<!-- WebGL Fluid Simulation (Navier-Stokes based, real dye + velocity fields) -->
+<script src="https://cdn.jsdelivr.net/npm/webgl-fluid-custom"></script>
+
+<style>
+  :root{
+    --ink:#0a0a0a;
+    --paper:#f7f6f3;
+  }
+
+  *{ margin:0; padding:0; box-sizing:border-box; }
+
+  html,body{
+    height:100%;
+    background:var(--paper);
+    font-family:'Inter',sans-serif;
+    overflow:hidden;
+  }
+
+  .hero{
+    position:relative;
+    width:100%;
+    height:100vh;
+    background:var(--paper);
+    cursor:crosshair;
+    user-select:none;
+  }
+
+  /* ---------- NAV ---------- */
+  .nav{
+    position:absolute;
+    top:0; left:0; right:0;
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    padding:32px 48px;
+    z-index:40;
+  }
+
+  .logo{
+    font-family:'Anton',sans-serif;
+    font-size:20px;
+    letter-spacing:1px;
+    color:var(--ink);
+  }
+
+  .nav-links{
+    display:flex;
+    align-items:center;
+    gap:36px;
+  }
+
+  .nav-links a{
+    color:var(--ink);
+    text-decoration:none;
+    font-size:13px;
+    font-weight:500;
+    letter-spacing:0.3px;
+    opacity:0.85;
+    transition:opacity .25s ease;
+  }
+  .nav-links a:hover{ opacity:1; }
+
+  .nav-links .cta{
+    border:1px solid var(--ink);
+    padding:9px 18px;
+    border-radius:999px;
+    opacity:1;
+    transition:background .25s ease, color .25s ease;
+  }
+  .nav-links .cta:hover{
+    background:var(--ink);
+    color:var(--paper);
+  }
+
+  /* ---------- HEADLINE ---------- */
+  .headline-wrap{
+    position:absolute;
+    inset:0;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    z-index:10;
+    pointer-events:none;
+  }
+
+  h1{
+    font-family:'Anton',sans-serif;
+    font-weight:400;
+    text-transform:uppercase;
+    color:var(--ink);
+    font-size:clamp(46px, 9.6vw, 152px);
+    line-height:0.92;
+    text-align:center;
+    letter-spacing:-1.5px;
+    max-width:1650px;
+    padding:0 20px;
+  }
+
+  /* ---------- FLUID CANVAS ---------- */
+  #fluidCanvas{
+    position:absolute;
+    inset:0;
+    z-index:20;
+    width:100%;
+    height:100%;
+    display:block;
+    mix-blend-mode: difference;
+    filter: url(#crispLiquid);
+  }
+
+  .hint{
+    position:absolute;
+    bottom:28px;
+    left:50%;
+    transform:translateX(-50%);
+    font-size:11px;
+    letter-spacing:1.5px;
+    text-transform:uppercase;
+    color:var(--ink);
+    opacity:0.4;
+    z-index:40;
+  }
+</style>
+</head>
+<body>
+
+<section class="hero" id="hero">
+
+  <!-- SVG filter: takes the sim's soft diffusing dye edges and pushes them
+       toward a hard silhouette, like the reference's crisp ink-blob look,
+       while keeping the real turbulent motion underneath. -->
+  <svg width="0" height="0" style="position:absolute">
+    <filter id="crispLiquid">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="2.5" result="blur"/>
+      <feColorMatrix in="blur" mode="matrix"
+        values="1 0 0 0 0
+                0 1 0 0 0
+                0 0 1 0 0
+                0 0 0 22 -9"/>
+    </filter>
+  </svg>
+
+  <nav class="nav">
+    <div class="logo">Hero</div>
+    <div class="nav-links">
+      <a href="#">Studio</a>
+      <a href="#">Work</a>
+      <a href="#">Journal</a>
+      <a href="#" class="cta">Get in touch</a>
+    </div>
+  </nav>
+
+  <div class="headline-wrap">
+    <h1>Fluid Hero Reveal<br>As You Hover<br>digital craft</h1>
+  </div>
+
+  <canvas id="fluidCanvas"></canvas>
+
+  <div class="hint">Move your cursor over the hero</div>
+
+</section>
+
+<script>
+/* =========================================================
+   Real WebGL fluid simulation (Navier–Stokes solver) instead
+   of hand-rolled SVG metaballs. This is the same family of
+   sim used by the reference site: velocity + dye advection,
+   curl-based vorticity confinement, pressure projection.
+
+   Library: webgl-fluid-custom (CDN build of PavelDoGreat's
+   WebGL-Fluid-Simulation, wrapped for single-color output)
+   https://cdn.jsdelivr.net/npm/webgl-fluid-custom
+
+   Trick for the "text turns white where the liquid crosses
+   it" look: the dye color is set to pure white, the canvas
+   is transparent, and mix-blend-mode:difference is applied.
+   - white(dye) vs white(page bg)  -> difference -> black   (blob reads as solid black)
+   - white(dye) vs black(headline) -> difference -> white   (text inverts under the blob)
+========================================================= */
+
+const canvas = document.getElementById('fluidCanvas');
+const hero = document.getElementById('hero');
+
+// Note: the library re-measures canvas.clientWidth/Height and resizes the
+// backing buffer itself on every frame, so no manual resize handling needed.
+
+WebGLFluidCustom(canvas, {
+  TRIGGER: 'hover',        // reacts as soon as the pointer moves over the canvas
+  IMMEDIATE: false,        // no random splats on load — stays empty until interaction
+  SIM_RESOLUTION: 128,
+  DYE_RESOLUTION: 1024,
+  CAPTURE_RESOLUTION: 512,
+
+  DENSITY_DISSIPATION: 2.6,   // slightly less fade so the sharpened blob stays solid, not a thin ring
+  VELOCITY_DISSIPATION: 1.6,
+  PRESSURE: 0.8,
+  PRESSURE_ITERATIONS: 20,
+  CURL: 22,                   // swirl / turbulence at the edges of the blob
+  SPLAT_RADIUS: 0.2,          // how large each cursor "splat" is
+  SPLAT_FORCE: 4200,
+
+  SHADING: true,              // gives the subtle glossy highlight seen in the reference
+  COLORFUL: false,
+  UNIQUE_COLOR: true,
+  COLOR: { r: 255, g: 255, b: 255 },   // 0–255 scale (library divides by 255 internally) — pure white dye, see blend-mode trick above
+  BACK_COLOR: { r: 0, g: 0, b: 0 },
+  TRANSPARENT: true,          // canvas itself has no fill, only the dye is visible
+
+  BLOOM: false,
+  SUNRAYS: false,
+  GUI: false
+}, hero);
+</script>
+
+</body>
+</html>
